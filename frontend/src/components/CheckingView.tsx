@@ -10,7 +10,7 @@ const STEPS = ['Reading your content', 'Finding the claims in it', 'Checking eac
 export function CheckingView({ title = 'Checking your content' }: { title?: string }) {
   const [step, setStep] = useState(0)
   useEffect(() => {
-    const t = setInterval(() => setStep((s) => Math.min(s + 1, STEPS.length - 1)), 1400)
+    const t = setInterval(() => setStep((s) => Math.min(s + 1, STEPS.length - 1)), 650)
     return () => clearInterval(t)
   }, [])
   return (

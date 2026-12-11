@@ -680,7 +680,7 @@ async function create(
   campaignCode?: string
 ): Promise<Submission> {
   const user = me()
-  await wait(80)
+  await wait(2100) // allow user to follow the 4-stage scanning stepper naturally
   const id = `sub-${seq++}`
   const depts = mockOrgDepartments.get(currentOrgId) ?? DEPARTMENTS
   const defaultDept = depts[0]?.id ?? SALES.id
@@ -1279,7 +1279,7 @@ export const mockApi: Api = {
     return structuredClone(visible)
   },
   async reviewSubmission(id, action, comment) {
-    await wait(60)
+    await wait(250)
     const user = me()
     if (user.role === 'CREATOR' || user.role === 'DEPT_MANAGER') throw new ApiError('You do not have permission to do that.', 403)
     const s = subs.get(id)
@@ -1291,7 +1291,7 @@ export const mockApi: Api = {
     return structuredClone(s)
   },
   async reviseSubmission(id, content, comment, file, creatorNotes) {
-    await wait(80)
+    await wait(2100)
     const user = me()
     const s = subs.get(id)
     if (!s) throw new ApiError('Submission not found', 404)
@@ -1660,7 +1660,7 @@ export const mockApi: Api = {
     return `${base}/documents/${id}/file${download ? '?download=true' : ''}`
   },
   async uploadDocument(formData: FormData) {
-    await wait(80)
+    await wait(600)
     const name = (formData.get('name') as string) || 'New_Document.pdf'
     const category = (formData.get('category') as any) || 'BRAND'
     const authorityTier = (formData.get('authorityTier') as any) || 'TIER_2'
@@ -2268,7 +2268,7 @@ export const mockApi: Api = {
     return structuredClone(mockCampaigns)
   },
   registerCampaign: async (req: CampaignRequest) => {
-    await wait(60)
+    await wait(250)
     const existing = mockCampaigns.find((c) => c.code === req.code.toUpperCase())
     if (existing) throw new ApiError(`Campaign code '${req.code}' already exists in this organisation.`, 400)
     const today = new Date().toISOString().split('T')[0]
@@ -2321,7 +2321,7 @@ export const mockApi: Api = {
   },
   preFlightCheck: async (req: PreFlightRequest) => {
     const isLightweight = req.mode !== 'FULL'
-    await wait(isLightweight ? 60 : 120)
+    await wait(isLightweight ? 250 : 650)
     const today = new Date().toISOString().split('T')[0]
     const claims: PreFlightResponse['claims'] = []
     let violations = 0
