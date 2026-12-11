@@ -680,7 +680,7 @@ async function create(
   campaignCode?: string
 ): Promise<Submission> {
   const user = me()
-  await wait(1800) // analysis is synchronous on the real backend, so creation takes a moment
+  await wait(80)
   const id = `sub-${seq++}`
   const depts = mockOrgDepartments.get(currentOrgId) ?? DEPARTMENTS
   const defaultDept = depts[0]?.id ?? SALES.id
@@ -730,6 +730,7 @@ async function create(
   subs.set(id, s)
   log(id, user, 'SUBMITTED', 'Initial submission created')
   log(id, { ...user, fullName: 'System', email: '', role: 'ADMIN' }, 'ANALYZED', `${claims.length} claim(s) checked`)
+  saveMockState()
   return structuredClone(s)
 }
 
@@ -1033,9 +1034,124 @@ let MOCK_DOCS: KnowledgeDoc[] = [
   },
 ]
 
+const DEMO_STATE_KEY = 'claimledger.demo_state.v1'
+
+interface DemoSnapshot {
+  seq: number
+  currentOrgId: string
+  orgProfile: OrganisationProfile
+  users: (User & { password: string })[]
+  departments: DepartmentItem[]
+  organisations: [string, OrganisationProfile][]
+  orgDepartments: [string, DepartmentItem[]][]
+  orgAudits: [string, AuditEntry[]][]
+  authorityRules: AuthorityEngineConfig
+  campaigns: Campaign[]
+  subs: [string, Submission][]
+  audits: [string, AuditEntry[]][]
+  docAudits: [string, AuditEntry[]][]
+  userAudits: AuditEntry[]
+  docs: KnowledgeDoc[]
+}
+
+function captureSnapshot(): DemoSnapshot {
+  return structuredClone({
+    seq,
+    currentOrgId,
+    orgProfile,
+    users: USERS,
+    departments: mockDepartments,
+    organisations: [...mockOrganisations.entries()],
+    orgDepartments: [...mockOrgDepartments.entries()],
+    orgAudits: [...mockOrgAudits.entries()],
+    authorityRules: mockAuthorityRules,
+    campaigns: mockCampaigns,
+    subs: [...subs.entries()],
+    audits: [...audits.entries()],
+    docAudits: [...docAudits.entries()],
+    userAudits,
+    docs: MOCK_DOCS,
+  })
+}
+
+const INITIAL_DEMO_SNAPSHOT: DemoSnapshot = captureSnapshot()
+
+function applySnapshot(snap: Partial<DemoSnapshot>) {
+  if (typeof snap.seq === 'number') seq = snap.seq
+  if (typeof snap.currentOrgId === 'string') currentOrgId = snap.currentOrgId
+  if (snap.orgProfile) orgProfile = structuredClone(snap.orgProfile)
+  if (Array.isArray(snap.users)) USERS.splice(0, USERS.length, ...structuredClone(snap.users))
+  if (Array.isArray(snap.departments)) mockDepartments = structuredClone(snap.departments)
+  if (Array.isArray(snap.organisations)) {
+    mockOrganisations.clear()
+    snap.organisations.forEach(([k, v]) => mockOrganisations.set(k, structuredClone(v)))
+  }
+  if (Array.isArray(snap.orgDepartments)) {
+    mockOrgDepartments.clear()
+    snap.orgDepartments.forEach(([k, v]) => mockOrgDepartments.set(k, structuredClone(v)))
+  }
+  if (Array.isArray(snap.orgAudits)) {
+    mockOrgAudits.clear()
+    snap.orgAudits.forEach(([k, v]) => mockOrgAudits.set(k, structuredClone(v)))
+  }
+  if (snap.authorityRules) mockAuthorityRules = structuredClone(snap.authorityRules)
+  if (Array.isArray(snap.campaigns)) mockCampaigns = structuredClone(snap.campaigns)
+  if (Array.isArray(snap.subs)) {
+    subs.clear()
+    snap.subs.forEach(([k, v]) => subs.set(k, structuredClone(v)))
+  }
+  if (Array.isArray(snap.audits)) {
+    audits.clear()
+    snap.audits.forEach(([k, v]) => audits.set(k, structuredClone(v)))
+  }
+  if (Array.isArray(snap.docAudits)) {
+    docAudits.clear()
+    snap.docAudits.forEach(([k, v]) => docAudits.set(k, structuredClone(v)))
+  }
+  if (Array.isArray(snap.userAudits)) {
+    userAudits.splice(0, userAudits.length, ...structuredClone(snap.userAudits))
+  }
+  if (Array.isArray(snap.docs)) {
+    MOCK_DOCS = structuredClone(snap.docs)
+  }
+}
+
+function saveMockState() {
+  try {
+    if (typeof window === 'undefined') return
+    localStorage.setItem(DEMO_STATE_KEY, JSON.stringify(captureSnapshot()))
+  } catch {
+    // Ignore storage quota or private browsing errors
+  }
+}
+
+function hydrateMockState() {
+  try {
+    if (typeof window === 'undefined') return
+    const raw = localStorage.getItem(DEMO_STATE_KEY)
+    if (!raw) return
+    const parsed = JSON.parse(raw) as Partial<DemoSnapshot>
+    if (parsed && Array.isArray(parsed.subs)) {
+      applySnapshot(parsed)
+    }
+  } catch {
+    // Ignore corrupt local state and fall back to seed data
+  }
+}
+
+export function resetMockDemoState() {
+  try {
+    if (typeof window !== 'undefined') localStorage.removeItem(DEMO_STATE_KEY)
+  } catch {
+    // ignore
+  }
+  applySnapshot(INITIAL_DEMO_SNAPSHOT)
+}
+
+hydrateMockState()
+
 export const mockApi: Api = {
   async login(email, password): Promise<LoginResponse> {
-    await wait(350)
     const cleanEmail = email.trim().toLowerCase()
     const resolvedEmail = cleanEmail.endsWith('@claimledger.dev')
       ? cleanEmail.replace('@claimledger.dev', '@nexora.com')
@@ -1050,7 +1166,7 @@ export const mockApi: Api = {
     throw new ApiError('Invalid email or password.', 401)
   },
   async register(req: RegisterRequest): Promise<LoginResponse> {
-    await wait(400)
+    await wait(60)
     const cleanEmail = req.email.trim().toLowerCase()
     if (USERS.some((u) => u.email.toLowerCase() === cleanEmail)) {
       throw new ApiError('Email address is already registered. Please sign in or use another email.', 400)
@@ -1108,6 +1224,7 @@ export const mockApi: Api = {
 
     currentUserId = newAdmin.id
     currentOrgId = orgId
+    saveMockState()
 
     return {
       token: `mock-${newAdmin.id}`,
@@ -1132,6 +1249,9 @@ export const mockApi: Api = {
             : ''
     const sub = await create(title, textContent, 'IMAGE', departmentId, fileUrl, file, campaignCode)
     sub.creatorNotes = creatorNotes ?? (text && text.trim() ? text : null)
+    const saved = subs.get(sub.id)
+    if (saved) saved.creatorNotes = sub.creatorNotes
+    saveMockState()
     return sub
   },
   async getSubmission(id) {
@@ -1159,7 +1279,7 @@ export const mockApi: Api = {
     return structuredClone(visible)
   },
   async reviewSubmission(id, action, comment) {
-    await wait(300)
+    await wait(60)
     const user = me()
     if (user.role === 'CREATOR' || user.role === 'DEPT_MANAGER') throw new ApiError('You do not have permission to do that.', 403)
     const s = subs.get(id)
@@ -1167,10 +1287,11 @@ export const mockApi: Api = {
     s.status = action === 'REVIEWER_APPROVED' ? 'APPROVED' : action === 'REVIEWER_REJECTED' ? 'REJECTED' : 'CHANGES_REQUESTED'
     s.updatedAt = new Date().toISOString()
     log(id, user, action, comment)
+    saveMockState()
     return structuredClone(s)
   },
   async reviseSubmission(id, content, comment, file, creatorNotes) {
-    await wait(1800)
+    await wait(80)
     const user = me()
     const s = subs.get(id)
     if (!s) throw new ApiError('Submission not found', 404)
@@ -1284,10 +1405,10 @@ export const mockApi: Api = {
     })
     log(id, user, 'CREATOR_REVISED', comment || 'Content revised')
     log(id, { ...user, fullName: 'System', email: '', role: 'ADMIN' }, 'ANALYZED', `${claims.length} claim(s) checked`)
+    saveMockState()
     return structuredClone(s)
   },
   async getSubmissionRevisions(id) {
-    await wait(150)
     const s = subs.get(id)
     if (!s) return []
     return [
@@ -1310,7 +1431,6 @@ export const mockApi: Api = {
     ]
   },
   async getSubmissionDiff(id: string, fromRev: number, toRev: number) {
-    await wait(200)
     const s = subs.get(id)
     const fromContent = "Nexora Pro costs ₹999 per user per month."
     const toContent = s?.content || "Subscribe to Nexora Pro for just ₹799 monthly."
@@ -1362,7 +1482,6 @@ export const mockApi: Api = {
     }
   },
   async getAudit(id) {
-    await wait(150)
     const user = me()
     const s = subs.get(id)
     if (user.role === 'CREATOR' && s && s.submittedBy !== user.id) {
@@ -1460,7 +1579,6 @@ export const mockApi: Api = {
     return res
   },
   async getDocumentChunks(id) {
-    await wait(150)
     if (id === 'dc000008-0000-0000-0000-000000000008') {
       return [
         { id: `${id}-c1`, documentId: id, chunkIndex: 0, content: 'Nexora Brand Personality, Tone, and Voice Standards: Brand Personality: Nexora is strictly defined as professional, trustworthy, helpful, and approachable. Tone and Voice: Our communication voice must be consistently respectful, confident, clear, and customer-focused across all marketing copy, sales documents, and public statements. Writing Style: Communicate with formality and precision. Avoid confusing technical jargon, ungrounded superlatives, and passive bureaucratic phrasing. Always prioritize actionable, clear, and direct explanations.', pageNumber: 1, hasEmbedding: true },
@@ -1524,7 +1642,6 @@ export const mockApi: Api = {
     ]
   },
   async getDocumentAudit(id) {
-    await wait(150)
     return docAudits.get(id) ?? [
       {
         id: `aud-${id}`,
@@ -1543,7 +1660,7 @@ export const mockApi: Api = {
     return `${base}/documents/${id}/file${download ? '?download=true' : ''}`
   },
   async uploadDocument(formData: FormData) {
-    await wait(500)
+    await wait(80)
     const name = (formData.get('name') as string) || 'New_Document.pdf'
     const category = (formData.get('category') as any) || 'BRAND'
     const authorityTier = (formData.get('authorityTier') as any) || 'TIER_2'
@@ -1577,10 +1694,10 @@ export const mockApi: Api = {
       })
       mockOrgAudits.set(currentOrgId, list)
     }
+    saveMockState()
     return structuredClone(doc)
   },
   async updateDocumentStatus(id, status, reason) {
-    await wait(200)
     const doc = MOCK_DOCS.find((d) => d.id === id)
     if (doc) {
       const prevStatus = doc.approvalStatus
@@ -1598,13 +1715,13 @@ export const mockApi: Api = {
         createdAt: new Date().toISOString(),
       })
       docAudits.set(id, list)
+      saveMockState()
 
       return structuredClone(doc)
     }
     return { id, name: 'Document.pdf', approvalStatus: status as any, authorityTier: 'TIER_2' as const, version: 'v1.0', chunkCount: 1, createdAt: new Date().toISOString() }
   },
   async updateDocumentAuthority(id, req) {
-    await wait(200)
     const doc = MOCK_DOCS.find((d) => d.id === id)
     if (doc) {
       if (req.authorityTier) doc.authorityTier = req.authorityTier as any
@@ -1628,13 +1745,13 @@ export const mockApi: Api = {
         createdAt: new Date().toISOString(),
       })
       docAudits.set(id, list)
+      saveMockState()
 
       return structuredClone(doc)
     }
     return { id, name: 'Document.pdf', approvalStatus: 'APPROVED' as const, authorityTier: (req.authorityTier as any) || 'TIER_1', version: 'v1.0', chunkCount: 1, createdAt: new Date().toISOString() }
   },
   async supersedeDocument(oldDocId, supersededByDocId) {
-    await wait(200)
     const oldDoc = MOCK_DOCS.find((d) => d.id === oldDocId)
     const newDoc = MOCK_DOCS.find((d) => d.id === supersededByDocId)
     if (oldDoc) {
@@ -1650,16 +1767,16 @@ export const mockApi: Api = {
         createdAt: new Date().toISOString(),
       })
       docAudits.set(oldDocId, list)
+      saveMockState()
       return structuredClone(oldDoc)
     }
     return { id: oldDocId, name: 'Document.pdf', approvalStatus: 'SUPERSEDED' as const, authorityTier: 'TIER_3' as const, version: 'v1.0', chunkCount: 1, createdAt: new Date().toISOString() }
   },
   async listUsers() {
-    await wait(200)
     return USERS.filter((u) => (u.organisationId ?? DEFAULT_NEXORA_ORG_ID) === currentOrgId).map(strip)
   },
   async createUser(req) {
-    await wait(350)
+    await wait(60)
     const cleanEmail = req.email.trim().toLowerCase()
     if (USERS.some((u) => u.email.toLowerCase() === cleanEmail && (u.organisationId ?? DEFAULT_NEXORA_ORG_ID) === currentOrgId)) {
       throw new ApiError('Email already exists in this organisation.', 400)
@@ -1697,10 +1814,10 @@ export const mockApi: Api = {
       list.unshift(audit)
       mockOrgAudits.set(currentOrgId, list)
     }
+    saveMockState()
     return strip(newUser)
   },
   async updateUser(id, req) {
-    await wait(250)
     const u = USERS.find((x) => x.id === id)
     if (u) {
       if (req.role) u.role = req.role as any
@@ -1722,13 +1839,13 @@ export const mockApi: Api = {
         comment: `Updated user permissions (Role: ${u.role}, Knowledge Approver: ${u.canApproveKnowledge}).`,
         createdAt: new Date().toISOString(),
       })
+      saveMockState()
 
       return strip(u)
     }
     throw new ApiError('User not found', 404)
   },
   async toggleUserStatus(id) {
-    await wait(200)
     const u = USERS.find((x) => x.id === id)
     if (u) {
       u.isActive = !u.isActive
@@ -1743,12 +1860,12 @@ export const mockApi: Api = {
         comment: `User account status set to ${u.isActive ? 'ACTIVE' : 'SUSPENDED'}.`,
         createdAt: new Date().toISOString(),
       })
+      saveMockState()
       return strip(u)
     }
     throw new ApiError('User not found', 404)
   },
   async getInsights(filters) {
-    await wait(200)
     const allSubs = Array.from(subs.values()).filter(
       (s) => (s.organisationId ?? DEFAULT_NEXORA_ORG_ID) === currentOrgId
     )
@@ -2091,27 +2208,24 @@ export const mockApi: Api = {
     }
   },
   getOrganisation: async () => {
-    await wait(100)
     const org = mockOrganisations.get(currentOrgId) ?? orgProfile
     return structuredClone(org)
   },
   updateOrganisation: async (req) => {
-    await wait(150)
     let org = mockOrganisations.get(currentOrgId) ?? { ...orgProfile }
     org = { ...org, ...req }
     mockOrganisations.set(currentOrgId, org)
     if (currentOrgId === DEFAULT_NEXORA_ORG_ID) {
       orgProfile = { ...org }
     }
+    saveMockState()
     return structuredClone(org)
   },
   listDepartments: async () => {
-    await wait(100)
     const depts = mockOrgDepartments.get(currentOrgId) ?? mockDepartments
     return structuredClone(depts)
   },
   createDepartment: async (req) => {
-    await wait(150)
     const depts = mockOrgDepartments.get(currentOrgId) ?? []
     const newDept: DepartmentItem = {
       id: `dept-${Date.now()}`,
@@ -2124,10 +2238,10 @@ export const mockApi: Api = {
     }
     depts.push(newDept)
     mockOrgDepartments.set(currentOrgId, depts)
+    saveMockState()
     return structuredClone(newDept)
   },
   updateDepartment: async (id, req) => {
-    await wait(150)
     const depts = mockOrgDepartments.get(currentOrgId) ?? []
     const idx = depts.findIndex((d) => d.id === id)
     if (idx === -1) throw new ApiError('Department not found', 404)
@@ -2139,23 +2253,22 @@ export const mockApi: Api = {
       isActive: req.isActive !== undefined ? req.isActive : depts[idx].isActive,
     }
     mockOrgDepartments.set(currentOrgId, depts)
+    saveMockState()
     return structuredClone(depts[idx])
   },
   getAuthorityRules: async () => {
-    await wait(100)
     return { ...mockAuthorityRules }
   },
   updateAuthorityRules: async (req) => {
-    await wait(150)
     mockAuthorityRules = { ...req }
+    saveMockState()
     return { ...mockAuthorityRules }
   },
   listCampaigns: async () => {
-    await wait(200)
     return structuredClone(mockCampaigns)
   },
   registerCampaign: async (req: CampaignRequest) => {
-    await wait(300)
+    await wait(60)
     const existing = mockCampaigns.find((c) => c.code === req.code.toUpperCase())
     if (existing) throw new ApiError(`Campaign code '${req.code}' already exists in this organisation.`, 400)
     const today = new Date().toISOString().split('T')[0]
@@ -2184,10 +2297,10 @@ export const mockApi: Api = {
           : `UPCOMING: Campaign starts on ${req.startDate}.`,
     }
     mockCampaigns.push(newCampaign)
+    saveMockState()
     return structuredClone(newCampaign)
   },
   validateCampaign: async (code: string) => {
-    await wait(150)
     const today = new Date().toISOString().split('T')[0]
     const campaign = mockCampaigns.find((c) => c.code === code.toUpperCase())
     if (!campaign) {
@@ -2208,7 +2321,7 @@ export const mockApi: Api = {
   },
   preFlightCheck: async (req: PreFlightRequest) => {
     const isLightweight = req.mode !== 'FULL'
-    await wait(isLightweight ? 180 : 750)
+    await wait(isLightweight ? 60 : 120)
     const today = new Date().toISOString().split('T')[0]
     const claims: PreFlightResponse['claims'] = []
     let violations = 0

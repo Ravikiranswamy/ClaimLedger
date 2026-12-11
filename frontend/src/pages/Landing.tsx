@@ -13,8 +13,9 @@ import {
   Sparkles,
   Users,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { warmUpBackend } from '../api'
 import { useAuth } from '../auth/AuthContext'
 import { ClaimLedgerLogo } from '../components/ClaimLedgerLogo'
 import {
@@ -112,6 +113,10 @@ const STATUS_STYLE: Record<SandboxStatus, { label: string; cls: string }> = {
 export function Landing() {
   const { user, enterDemoRole, switchingRole } = useAuth()
   const navigate = useNavigate()
+
+  useEffect(() => {
+    warmUpBackend()
+  }, [])
 
   const [sandboxTab, setSandboxTab] = useState<'TEXT' | 'VISUAL'>('TEXT')
   const [scenarioId, setScenarioId] = useState<string>(TEXT_SANDBOX_SCENARIOS[0].id)

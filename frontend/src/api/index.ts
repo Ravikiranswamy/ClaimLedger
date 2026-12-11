@@ -1,14 +1,29 @@
-import { httpApi } from './http'
-import { mockApi } from './mock'
-import type { Api } from './types'
+import { httpApi, warmUpBackend } from './http'
+import { mockApi, resetMockDemoState } from './mock'
+import { ApiError, type Api } from './types'
 
 const storedMode = typeof window !== 'undefined' ? localStorage.getItem('claimledger.force_mock') : null
 export const USE_MOCK = storedMode === 'true' || (storedMode === null && import.meta.env.VITE_USE_MOCK === 'true')
+
+let backendCooldownUntil = 0
+
+export function resetBackendCooldown(): void {
+  backendCooldownUntil = 0
+}
 
 export function setEvaluationMode(active: boolean) {
   if (typeof window !== 'undefined') {
     localStorage.setItem('claimledger.force_mock', active ? 'true' : 'false')
     window.location.reload()
+  }
+}
+
+export function setDemoSandboxMode(active: boolean) {
+  if (typeof window !== 'undefined') {
+    localStorage.setItem('claimledger.force_mock', active ? 'true' : 'false')
+  }
+  if (!active) {
+    backendCooldownUntil = 0
   }
 }
 
@@ -21,13 +36,20 @@ export function isEvaluationMode(): boolean {
 }
 
 async function withFallback<T>(httpFn: () => Promise<T>, mockFn: () => Promise<T>): Promise<T> {
-  if (isEvaluationMode()) {
+  if (isEvaluationMode() || Date.now() < backendCooldownUntil) {
     return mockFn()
   }
   try {
     return await httpFn()
   } catch (err) {
-    console.warn('Backend unavailable or suspended, activating client evaluation fallback:', err)
+    const isUnreachable =
+      !(err instanceof ApiError) || err.status === 0 || err.status >= 500
+    if (!isUnreachable) {
+      throw err
+    }
+    backendCooldownUntil = Date.now() + 25_000
+    warmUpBackend(true)
+    console.warn('Backend unavailable or suspended, activating instant client engine:', err)
     return mockFn()
   }
 }
@@ -80,3 +102,4 @@ const directApi: Api = {
 
 export const api: Api = directApi
 export { ApiError } from './types'
+export { resetMockDemoState, warmUpBackend }

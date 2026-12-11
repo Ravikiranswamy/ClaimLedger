@@ -13,12 +13,14 @@ import {
   LogOut,
   Menu,
   PenSquare,
+  RotateCcw,
   Settings,
   ShieldCheck,
   Sparkles,
   Tag,
   Users,
   X,
+  Zap,
   type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -67,11 +69,12 @@ const ITEMS: Record<string, NavItemConfig> = {
 }
 
 export function AppShell() {
-  const { user, logout, enterDemoRole, switchingRole } = useAuth()
+  const { user, logout, enterDemoRole, switchingRole, isDemoSandbox, switchDemoBackendMode, resetDemoData } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
   const mainRef = useRef<HTMLElement>(null)
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [justReset, setJustReset] = useState(false)
 
   const isDemoAccount = Boolean(
     user?.email?.toLowerCase().endsWith('@nexora.com') || user?.email?.toLowerCase().endsWith('@claimledger.dev')
@@ -79,10 +82,24 @@ export function AppShell() {
 
   const handleQuickRoleSwitch = async (role: Role) => {
     if (!user || user.role === role || switchingRole) return
-    await enterDemoRole(role)
+    await enterDemoRole(role, { forceLive: !isDemoSandbox })
     // Stay on submission detail inspection when switching between Creator/Reviewer/Admin; otherwise return to role home
     const keepRoute = location.pathname.startsWith('/submissions/') || location.pathname === '/evaluation'
     if (!keepRoute) {
+      navigate('/')
+    }
+  }
+
+  const handleResetDemo = () => {
+    resetDemoData()
+    setJustReset(true)
+    setTimeout(() => setJustReset(false), 1800)
+    if (
+      location.pathname.startsWith('/submissions/') ||
+      location.pathname.startsWith('/review/') ||
+      location.pathname.startsWith('/admin/submissions/') ||
+      location.pathname.startsWith('/department/submissions/')
+    ) {
       navigate('/')
     }
   }
@@ -230,10 +247,26 @@ export function AppShell() {
         {/* Pinned Bottom Section: 1-Click Demo Role Switcher, User Profile & Sign Out */}
         <div className="shrink-0 border-t border-white/10 px-5 py-4 mt-auto space-y-3">
           {isDemoAccount && (
-            <div className="rounded-xl border border-white/10 bg-white/5 p-2.5 space-y-1.5">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[#5EEAD4]">
-                Demo Role Switcher
-              </p>
+            <div className="rounded-xl border border-white/10 bg-white/5 p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-1">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#5EEAD4]">
+                  Demo Role Switcher
+                </p>
+                <button
+                  type="button"
+                  disabled={switchingRole}
+                  onClick={() => switchDemoBackendMode(isDemoSandbox)}
+                  title={isDemoSandbox ? 'Running in zero-latency browser sandbox. Click to try Live API.' : 'Connected to Live Spring Boot API. Click for Instant Sandbox.'}
+                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide transition cursor-pointer ${
+                    isDemoSandbox
+                      ? 'bg-[#14B8A6]/20 text-[#5EEAD4] hover:bg-[#14B8A6]/30'
+                      : 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
+                  }`}
+                >
+                  <Zap size={9} />
+                  {isDemoSandbox ? 'Instant' : 'Live API'}
+                </button>
+              </div>
               <div className="grid grid-cols-2 gap-1.5">
                 {(
                   [
@@ -258,6 +291,16 @@ export function AppShell() {
                   </button>
                 ))}
               </div>
+              {isDemoSandbox && (
+                <button
+                  type="button"
+                  onClick={handleResetDemo}
+                  className="flex w-full items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-medium text-[#8EA5BC] hover:bg-white/10 hover:text-white transition cursor-pointer"
+                >
+                  <RotateCcw size={10} />
+                  {justReset ? 'Demo state restored ✓' : 'Reset Demo Data'}
+                </button>
+              )}
             </div>
           )}
 

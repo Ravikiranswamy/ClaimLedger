@@ -49,7 +49,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
 
   const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), 12000)
+  const timeoutMs = init.body instanceof FormData ? 18000 : 8000
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
 
   let res: Response
   try {
@@ -89,6 +90,23 @@ function normalizeUser(user: any): User {
     return { ...user, role: 'DEPT_MANAGER' }
   }
   return user
+}
+
+let warmUpAttempted = false
+/** Fires a non-blocking health check so a sleeping Render dyno begins waking up early. */
+export function warmUpBackend(force = false): void {
+  if (typeof window === 'undefined') return
+  if (warmUpAttempted && !force) return
+  warmUpAttempted = true
+  try {
+    const controller = new AbortController()
+    const tid = setTimeout(() => controller.abort(), 15000)
+    fetch(`${API_BASE}/health`, { method: 'GET', signal: controller.signal })
+      .catch(() => { /* silent background wake-up */ })
+      .finally(() => clearTimeout(tid))
+  } catch {
+    // ignore
+  }
 }
 
 export const httpApi: Api = {

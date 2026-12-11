@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link, Navigate } from 'react-router-dom'
 import { z } from 'zod'
+import { warmUpBackend } from '../api'
 import { useAuth } from '../auth/AuthContext'
 import { ClaimLedgerLogo } from '../components/ClaimLedgerLogo'
 import type { Role } from '../types'
@@ -82,12 +83,16 @@ function WakeupBanner({ elapsed, onSwitchMock }: { elapsed: number; onSwitchMock
 }
 
 export function Login() {
-  const { user, login } = useAuth()
+  const { user, login, enterDemoRole } = useAuth()
   const [error, setError] = useState<string | null>(null)
   const [isWakingUp, setIsWakingUp] = useState(false)
   const [submittingRole, setSubmittingRole] = useState<Role | 'form' | null>(null)
   const [elapsed, setElapsed] = useState(0)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+
+  useEffect(() => {
+    warmUpBackend()
+  }, [])
 
   const { register, handleSubmit, setValue, formState: { errors } } = useForm<Form>({
     resolver: zodResolver(schema),
@@ -116,35 +121,33 @@ export function Login() {
     setValue('email', email)
     setValue('password', password)
 
-    const isDemoAccount = email.toLowerCase().endsWith('@nexora.com') || email.toLowerCase().endsWith('@claimledger.dev')
-    // Clear force_mock on login so live backend is always contacted first
-    localStorage.removeItem('claimledger.force_mock')
+    // 1-click demo personas launch instantaneously without blocking on sleeping Render dynos
+    if (role) {
+      try {
+        await enterDemoRole(role)
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Could not enter demo role.')
+      } finally {
+        setSubmittingRole(null)
+      }
+      return
+    }
 
-    // Show wake-up banner after 3s of waiting if backend is starting up
-    const wakeTimer = setTimeout(() => setIsWakingUp(true), 15000)
+    // Real form login attempts live backend first; show wake-up banner after 2.5s if cold-booting
+    const wakeTimer = setTimeout(() => setIsWakingUp(true), 2500)
     try {
       await login(email, password)
     } catch (e) {
-      if (isDemoAccount) {
-        localStorage.setItem('claimledger.force_mock', 'true')
-        try {
-          await login(email, password)
-          return
-        } catch {
-          // ignore
-        }
-      }
       setError(e instanceof Error ? e.message : 'Could not sign in.')
     } finally {
-      if (wakeTimer) clearTimeout(wakeTimer)
+      clearTimeout(wakeTimer)
       setIsWakingUp(false)
       setSubmittingRole(null)
     }
   }
 
   const handleInstantBypass = () => {
-    localStorage.setItem('claimledger.force_mock', 'true')
-    attempt('admin@nexora.com', DEMO_PASSWORD, 'ADMIN')
+    enterDemoRole('ADMIN')
   }
 
   const isLoading = submittingRole !== null
